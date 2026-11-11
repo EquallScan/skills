@@ -1,0 +1,157 @@
+# Release gate for the public skills mirror. The job is named `validate` on purpose: the
+# `main` ruleset requires a status check with exactly this context.
+#
+# Checks, in order: every equall-*/SKILL.md against the Agent Skills specification
+# (https://agentskills.io/specification), a public-hygiene grep, the relative Markdown links,
+# and a dry install with the `skills` CLI (the command users run).
+#
+# The frontmatter is parsed with the `yaml` package in strict mode. The `skills` CLI depends on
+# the same package (skills@1.7.6 declares yaml ^2.8.3), and an unquoted value holding ": " is a
+# parse error for it. Both packages are pinned; yaml is installed without lifecycle scripts.
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Validate SKILL.md frontmatter (Agent Skills specification)
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --no-save --ignore-scripts --no-audit --no-fund yaml@2.9.1 >/dev/null
+          cat > validate-skills.mjs <<'JS'
+          import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
+          import { join } from "node:path";
+          import { parse } from "yaml";
+
+          const ALLOWED = new Set(["name", "description", "license", "compatibility", "metadata", "allowed-tools"]);
+          const MAX_LINES = 500;
+          const errors = [];
+          const fail = (skill, msg) => errors.push(`${skill}: ${msg}`);
+
+          const root = process.argv[2];
+          const skills = readdirSync(root).filter((n) => /^equall-/.test(n) && statSync(join(root, n)).isDirectory()).sort();
+          if (skills.length === 0) { console.error("no equall-* directory found"); process.exit(1); }
+
+          for (const skill of skills) {
+            const file = join(root, skill, "SKILL.md");
+            if (!existsSync(file)) { fail(skill, "missing SKILL.md"); continue; }
+            const text = readFileSync(file, "utf8");
+            const lineCount = text.split(/\r?\n/).length;
+            if (lineCount > MAX_LINES) fail(skill, `SKILL.md has ${lineCount} lines (max ${MAX_LINES})`);
+            const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+            if (!m) { fail(skill, "SKILL.md must start with a '---' frontmatter block"); continue; }
+            let fm;
+            try { fm = parse(m[1], { strict: true, uniqueKeys: true }); }
+            catch (e) { fail(skill, `frontmatter is not valid YAML: ${e.message.split("\n")[0]}`); continue; }
+            if (!fm || typeof fm !== "object" || Array.isArray(fm)) { fail(skill, "frontmatter must be a mapping"); continue; }
+            for (const k of Object.keys(fm)) if (!ALLOWED.has(k)) fail(skill, `unexpected frontmatter field '${k}'`);
+            const name = fm.name;
+            if (typeof name !== "string" || name.trim() === "") fail(skill, "name is required");
+            else {
+              if (name.length > 64) fail(skill, `name exceeds 64 characters (${name.length})`);
+              if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) fail(skill, `name '${name}' must be lowercase letters, digits and single hyphens, not starting or ending with a hyphen`);
+              if (name !== skill) fail(skill, `name '${name}' must equal the directory name`);
+            }
+            const d = fm.description;
+            if (typeof d !== "string" || d.trim() === "") fail(skill, "description is required");
+            else if (d.length > 1024) fail(skill, `description exceeds 1024 characters (${d.length})`);
+            if ("compatibility" in fm && (typeof fm.compatibility !== "string" || fm.compatibility.trim() === "" || fm.compatibility.length > 500)) fail(skill, "compatibility must be a string of 1-500 characters");
+            if ("metadata" in fm && (typeof fm.metadata !== "object" || fm.metadata === null || Array.isArray(fm.metadata) || Object.values(fm.metadata).some((v) => typeof v !== "string"))) fail(skill, "metadata must be a mapping of strings");
+            if ("allowed-tools" in fm && typeof fm["allowed-tools"] !== "string") fail(skill, "allowed-tools must be a string");
+          }
+
+          if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
+          console.log(`${skills.length} skills valid: ${skills.join(" ")}`);
+          JS
+          node validate-skills.mjs "$GITHUB_WORKSPACE"
+
+      - name: Public hygiene
+        # The published tree must carry no private context. The pattern list is the one in the
+        # release script's gate, character for character; bracketed characters keep the literal
+        # terms out of both files so neither grep matches its own source. The maintainer's name
+        # is allowed on the LICENSE copyright line only. scripts/ is excluded: it is source-only
+        # and never ships (the mirror has none), so the check behaves the same on both repos.
+        run: |
+          set -u
+          status=0
+          HYGIENE='(^|[^a-z0-9])k[e]vin([^a-z0-9]|$)|d[e]lval|b[u]reau61|(^|[^a-z0-9_])l[i]near([^a-z0-9_]|$)|B[U]R-[0-9]|(^|[^a-z0-9])[T][0-9]+\.[0-9]+|skills-sour[c]e|GotaBird/E[q]uallScan|equall-sc[a]n|gotabird/(p[o]rtfolio|project-[a]tlas|gl[a]dos)|project-[a]tlas|(^|[^a-z0-9])gl[a]dos([^a-z0-9]|$)|co-auth[o]red-by|generated with \[?cl[a]ude|noreply@anthr[o]pic\.com|cl[a]ude\.ai/c[o]de'
+          hits=$(git grep -n -I -i -E "$HYGIENE" -- . ':(exclude)scripts/' | grep -v -E '^LICENSE:[0-9]+:Copyright \(c\)' || true)
+          if [ -n "$hits" ]; then
+            printf '%s\n' "$hits"; echo "::error::private context found (see lines above)"; status=1
+          fi
+          # Agent or editor infrastructure never ships.
+          if git ls-files | grep -E '(^|/)(CLAUDE|AGENTS)\.md$|(^|/)\.(claude|cursor|codex)/'; then
+            echo "::error::agent infrastructure in the tree"; status=1
+          fi
+          exit $status
+
+      - name: Relative Markdown links
+        run: |
+          cat > "$RUNNER_TEMP/check-links.mjs" <<'JS'
+          import { readFileSync, existsSync } from "node:fs";
+          import { dirname, resolve } from "node:path";
+          import { execSync } from "node:child_process";
+
+          const files = execSync("git ls-files '*.md'", { encoding: "utf8" }).split("\n").filter(Boolean);
+          const broken = [];
+          for (const file of files) {
+            const text = readFileSync(file, "utf8");
+            const re = /\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+            let m;
+            while ((m = re.exec(text))) {
+              const target = m[1];
+              if (/^(https?:|mailto:|#|\/)/.test(target)) continue;
+              const path = target.split("#")[0];
+              if (path === "") continue;
+              if (!existsSync(resolve(dirname(file), path))) broken.push(`${file}: ${target}`);
+            }
+          }
+          if (broken.length) { console.error(broken.join("\n")); process.exit(1); }
+          console.log(`${files.length} Markdown files, relative links resolve`);
+          JS
+          node "$RUNNER_TEMP/check-links.mjs"
+
+      - name: Dry install with the skills CLI
+        # The CLI accepts a local path (docs: `npx skills add ./my-local-skills`). Two
+        # assertions: discovery lists every skill, and a non-interactive install into a
+        # scratch project copies every SKILL.md. Pinned to an exact version.
+        env:
+          SRC: ${{ github.workspace }}
+        run: |
+          set -u
+          expected=$(ls -d equall-*/ | sed 's#/$##' | sort)
+          count=$(printf '%s\n' "$expected" | wc -l | tr -d ' ')
+          listing=$(npx -y skills@1.7.6 add "$SRC" --list 2>&1) || { echo "$listing"; exit 1; }
+          echo "$listing"
+          missing=0
+          for s in $expected; do
+            echo "$listing" | grep -q -- "$s" || { echo "::error::$s not listed by the CLI"; missing=1; }
+          done
+          [ $missing -eq 0 ]
+          scratch=$(mktemp -d)
+          cd "$scratch"
+          npx -y skills@1.7.6 add "$SRC" --skill '*' -a claude-code -y --copy
+          installed=$(find . -path '*/equall-*/SKILL.md' -exec dirname {} \; | xargs -n1 basename | sort -u)
+          echo "installed: $(echo "$installed" | tr '\n' ' ')"
+          [ "$(echo "$installed" | wc -l | tr -d ' ')" -eq "$count" ] || { echo "::error::expected $count skills installed"; exit 1; }

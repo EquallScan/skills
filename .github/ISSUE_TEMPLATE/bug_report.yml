@@ -1,0 +1,67 @@
+name: Bug report
+description: A skill behaves wrongly, a step is unclear, or the install fails.
+title: "[skill-name] short description"
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. One problem per issue. For a security problem use private vulnerability
+        reporting instead (link on the previous page).
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Skill
+      options:
+        - install (npx skills add)
+        - equall-add-page
+        - equall-add-project
+        - equall-categorize-pages
+        - equall-check-change
+        - equall-get-conformance
+        - equall-get-site-directory
+        - equall-list-issues
+        - equall-list-pages
+        - equall-map-site
+        - equall-onboard
+        - equall-setup
+        - equall-trigger-rescan
+        - other / several
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The version you installed (the `@vX.Y.Z` you pinned, or the top CHANGELOG heading).
+      placeholder: v0.8.0
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent
+      description: Which coding agent and version read the skill.
+      placeholder: Claude Code 2.x / Cursor / Codex
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Paste the relevant part of the transcript or the command output. Remove tokens and private URLs.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
