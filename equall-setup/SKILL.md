@@ -31,6 +31,12 @@ Check all three before asking for anything. Run commands from the repository roo
    Strip a trailing `.git`. If there is no `origin`, or its host is not `github.com`, say
    "Equall connects GitHub repositories, and this checkout has no GitHub `origin`" and stop.
    Never guess the repository name.
+
+   Equall connects only repositories owned by a **personal GitHub account** today;
+   organizations are not supported yet. If `gh` is authenticated, check the owner:
+   `gh api "users/john" --jq .type`. If it prints `Organization`, say "Equall can't connect
+   repositories owned by an organization yet, only those of a personal GitHub account" and
+   stop. Without `gh`, go on: Step 1 asks the user.
 2. **The `equall` MCP tools.** This skill calls `connect_repo`, `trigger_rescan`,
    `get_conformance`, `list_issues`, `get_ci_setup`, `get_ci_status`, `get_site_directory`
    and `set_site_url`. If they aren't there, run `equall-onboard` first and resume here once
@@ -46,24 +52,64 @@ each write.
 ## Step 1: Connect the repository
 
 Ask: "Connect `john/shop` to Equall?" On yes, call `connect_repo` (see
-`equall-add-project`). When `gh` is authenticated, always pass `github_id` from
-`gh api repos/john/shop --jq .id`: you can't know beforehand whether the repository is
-private, and the tool's own lookup only sees public ones. Without `gh`, call it with
-`repository` alone.
+`equall-add-project`) with `repository`. It connects through Equall's GitHub App, private
+repositories included. Passing `github_id` is optional, a convenience when `gh` is
+authenticated (`gh api "repos/john/shop" --jq .id`).
 
 - `connected: true, already_existed: true` → already connected; say so and go on.
 - `connected: true` → connected now, no scan yet.
+- The App doesn't cover the repository yet (not installed, repository not added to it, or
+  App suspended) → if the owner is an organization (`gh api "users/john" --jq .type` prints
+  `Organization`, or, without `gh`, the user says so when you ask whether the owner is an
+  organization), say that Equall can't connect organization
+  repositories yet and stop; don't send the user to install the App. Otherwise relay the
+  step the tool returns to the user and stop until they confirm it's done. Then retry once,
+  at least a minute after the previous attempt (see `equall-add-project`).
+- *"More than one repository named {owner/name} is covered…"* or *"Equall lists github_id
+  {id} as {stored name}. Run gh api repos/{owner/name} --jq .id…"* → fix the call as
+  `equall-add-project` describes (look up `github_id`, or follow the `gh` check the answer
+  gives) and retry once, at least a minute later. After the renamed-repository answer, the
+  project keeps the name Equall returns.
+- *"You belong to multiple workspaces. Pass "workspace". Options: …"* → ask the user which
+  of the listed workspaces to use, then retry once with `workspace`, at least a minute
+  later.
 - *"Rate limited"* → `connect_repo` allows one attempt per minute, and a failed attempt
   counts. Wait a minute and retry once.
 - Any other error, or a second rate limit → report it as returned and stop: every later
   step needs the connection.
 
-Keep `default_branch` from the result; Step 3 branches from it.
+Keep the `repository` value the result returns and pass it, not the `origin` name, to every
+later call (`trigger_rescan`, `get_conformance`, `list_issues`, `get_ci_setup`,
+`get_ci_status`, `get_site_directory`, `set_site_url`): after a rename they differ, and only
+Equall's name resolves. The `gh` commands and GitHub links in Step 3 keep the `origin` name,
+which is GitHub's current one. Keep `default_branch` too; Step 3 branches from it. It can be
+`null` for a repository not scanned yet: then read it from git instead, with
+`GIT_TERMINAL_PROMPT=0 git ls-remote --symref origin HEAD` (prints `ref: refs/heads/<name>`
+then a tab and `HEAD`; keep `<name>`). If it fails or prints no `ref:` line, run
+`git symbolic-ref --short refs/remotes/origin/HEAD` (prints
+`origin/<name>`; it can be stale after the default branch changed on GitHub). Tell the user
+which branch you used. If neither resolves, ask the user; never run a Step 3 command with an
+empty branch.
 
 ## Step 2: First scan
 
 Ask: "Run the first scan now?" On yes, call `trigger_rescan({ repository })` (see
 `equall-trigger-rescan`). `enqueued: true` means **queued**, not done.
+
+If `trigger_rescan` refuses instead:
+
+- *"…is paused because Equall's GitHub App no longer covers it…"* → no scan was queued and
+  none will run. Tell the user the App no longer has access to the repository and that they
+  give it back by reinstalling the App or adding the repository to it from **Add
+  repository** in the Equall dashboard. Once they say it's done, call `connect_repo` again,
+  then `trigger_rescan` once. If they can't now, record the scan as **skipped** with that
+  reason, never as pending.
+- *"…was connected before Equall's GitHub App covered it…"* → call `connect_repo` again,
+  then `trigger_rescan` once.
+- *"Rate limited"* → wait a minute and retry once.
+- Any other refusal (not connected, private beta, internal error or anything else), or a
+  second rate limit → relay it as returned and record the scan as **not queued**. Don't
+  poll `get_conformance` for it and never report it as pending.
 
 Wait for it by re-reading, never by assuming: read `get_conformance({ repository })` at
 most four times, leaving time between reads. If you cannot wait between reads, ask the
@@ -73,8 +119,6 @@ user to tell you when the dashboard shows the scan.
   landed; read again later, within the four reads.
 - Any other error → retry once. If it fails again, record the scan as **pending** with the
   error as returned, and go on.
-- A failure mentioning *"authorize via dashboard"* → the user must sign in to the Equall
-  dashboard once, then re-trigger.
 
 If the scan still hasn't landed, record it as **pending**, tell the user the dashboard will
 show it, and go on to Step 3; never block on it. If `get_conformance` meanwhile returns an
@@ -86,8 +130,10 @@ Once the scan has completed, read:
 - `get_conformance({ repository })`: `health_score`, `scan_date`, `commit`, and the
   `summary` counts per bucket (`supports`, `does_not_support`, `not_verifiable`,
   `needs_human`).
-- `list_issues({ repository, limit: 200 })`: the open issues; count them by
-  `equall_severity`.
+- `list_issues({ repository, limit: 200 })`: `total` is the number of open failing issues.
+  Count the returned issues by `equall_severity`, leaving out those with `advisory: true`
+  (they are beyond the AA target and not in `total`); mention `advisory_count` separately.
+  If `truncated` is true, say the counts by severity cover only the returned issues.
 
 Report the numbers as they are: "Health score 72 on `a1b2c3d`; 3 criteria do not support,
 41 open issues (2 critical, 9 serious, 30 moderate)." Name what the scan cannot see
@@ -135,8 +181,8 @@ to `.gitignore` in the same pull request; otherwise leave them untouched.
 Then ask, and create the branch from the up-to-date default branch:
 
 ```sh
-git fetch origin <default_branch>
-git switch --no-track -c chore/equall-ci origin/<default_branch>
+git fetch origin "<default_branch>"
+git switch --no-track -c chore/equall-ci "origin/<default_branch>"
 ```
 
 If `chore/equall-ci` already exists (an earlier run), ask whether to reuse it
@@ -153,8 +199,7 @@ comments-only "Pull request comments" example. Replace only the `report-to:` pla
 
 Then check that the YAML carries all three reporting lines:
 
-- `report-to: <ingest_url>` in the `GotaBird/equall-action` step's `with:` (keep the
-  version the docs page pins);
+- `report-to: <ingest_url>` in the `GotaBird/equall-action` step's `with:`;
 - `project-key: ${{ vars.EQUALL_PROJECT_KEY }}` in the same `with:` (the variable
   reference, never the key itself);
 - `id-token: write` under `permissions:` (the report to Equall needs it).
@@ -169,6 +214,11 @@ the user that the published workflow also sets `pull-requests: write` and
 `comment: 'true'`, so the check comments on pull requests; keep it unless they say
 otherwise.
 
+Keep every `uses:` reference exactly as the docs page pins it (a version tag such as
+`@v7`): don't rewrite it to another tag or to a commit SHA, so the installed workflow is
+the documented one. If the user wants commit-SHA pins, that is their change to make after
+the pull request.
+
 Change nothing else. If a file already exists at `workflow_path`, show the user the
 difference and ask before replacing it. Show the final YAML, ask, then write it at
 `workflow_path`.
@@ -176,7 +226,7 @@ difference and ask before replacing it. Show the final YAML, ask, then write it 
 ### 3c. The repository variable
 
 With `gh` authenticated, first check whether the variable exists, by name only:
-`gh variable list --repo john/shop --json name --jq '.[].name'` (never a plain
+`gh variable list --repo "john/shop" --json name --jq '.[].name'` (never a plain
 `gh variable list` or `gh variable get`, which print values). If `EQUALL_PROJECT_KEY` is
 already there, ask before overwriting it.
 
@@ -188,7 +238,7 @@ Ask: "Set the `EQUALL_PROJECT_KEY` variable on `john/shop`?" On yes:
 2. Set the variable from the file, then delete the file whatever the outcome:
 
    ```sh
-   gh variable set EQUALL_PROJECT_KEY --repo john/shop < .git/equall-project-key; s=$?; rm -f .git/equall-project-key; [ $s -eq 0 ]
+   gh variable set EQUALL_PROJECT_KEY --repo "john/shop" < .git/equall-project-key; s=$?; rm -f .git/equall-project-key; [ $s -eq 0 ]
    ```
 
    `gh variable set` reads the value from standard input when `--body` is not given, so
@@ -208,10 +258,10 @@ yourself.
 
 ### 3d. Commit, push, pull request
 
-1. Ask, then commit only the workflow file: `git add <workflow_path>` then
+1. Ask, then commit only the workflow file: `git add "<workflow_path>"` then
    `git commit -m "ci: add the Equall accessibility check"`.
 2. Ask before pushing (`git push -u origin chore/equall-ci`).
-3. Ask before opening the pull request (`gh pr create --base <default_branch>`). Without
+3. Ask before opening the pull request (`gh pr create --base "<default_branch>"`). Without
    `gh`, give the link `https://github.com/john/shop/compare/<default_branch>...chore/equall-ci`.
 
 This pull request is the **first check**: the workflow runs on the PR that adds it. After

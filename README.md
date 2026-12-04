@@ -66,7 +66,9 @@ Tools:
 - `equall-onboard`: connect the `equall` MCP to your agent (Claude Code, Cursor, Codex,
   GitHub Copilot in VS Code, Windsurf, Gemini CLI, OpenCode, the Cline CLI or another remote
   MCP client) through browser OAuth, with no token to paste.
-- `equall-add-project`: connect a GitHub repository as an Equall project (`connect_repo`).
+- `equall-add-project`: connect a GitHub repository as an Equall project (`connect_repo`)
+  through Equall's GitHub App. Only repositories owned by a personal GitHub account can be
+  connected today; organization repositories are not supported yet.
 - `equall-get-conformance`: read the per-criterion WCAG conformance audit
   (`get_conformance`): which criteria the scan supports, which it does not, and which need
   human testing. Read-only.
@@ -104,7 +106,7 @@ With OpenSpec, for example, in the change's `tasks.md`:
 Scope: with uncommitted changes, the check compares the target branch with the files on
 disk (`--working-tree`; the JSON carries `"working_tree": true`); with a clean tree, it
 compares the branch's commits. For a hard gate in a pull request CI job, run the engine
-directly: `npx equall-cli@^0.3.7 scan . --diff --fail-on serious` (with no value, `--diff`
+directly: `npx equall-cli@^0.4.0 scan . --diff --fail-on serious` (with no value, `--diff`
 reads the pull request's target branch on GitHub Actions, GitLab CI and Azure Pipelines).
 
 ## Layout
@@ -116,7 +118,7 @@ The format follows the Agent Skills specification (https://agentskills.io/specif
 ## Related
 
 The tool skills, `equall-setup` and `equall-map-site` talk to the hosted Equall MCP, which
-scans the committed code server-side and needs an Equall account. `equall-check-change`
+scans the repository's default branch server-side and needs an Equall account. `equall-check-change`
 runs the open-source engine [`equall-cli`](https://www.npmjs.com/package/equall-cli)
 through `npx` on your machine instead.
 

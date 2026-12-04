@@ -9,6 +9,39 @@ Versions up to and including [0.3.0] shipped under the package's former name,
 **Equall-Agent**; [0.4.0] is the rename and rebuild as **Equall Skills**. Versions before
 0.8.0 were not published on this mirror; their headings are not linked.
 
+## [0.9.0] - 2026-12-03
+
+### Changed
+
+- `equall-add-project`, `equall-setup`: connecting a repository goes through Equall's GitHub
+  App, private repositories included; no `github_id` lookup is needed. When the App doesn't
+  cover the repository yet, the skills relay the step to the user and retry once it's done.
+- `equall-trigger-rescan`, `equall-setup`: the "authorize via dashboard" step is gone. A
+  repository connected before the App is connected again first.
+- `equall-setup`, `equall-add-project`: a repository not scanned yet comes back without a
+  default branch; the skills read it from git before branching.
+- `equall-trigger-rescan`: no `branch` option any more. A rescan always scans the
+  repository's default branch, so a fix shows as `fixed` once it is on the default branch
+  and rescanned. `equall-check-change`, `equall-list-issues` and `equall-get-conformance`
+  say so, and point to `equall-check-change` for a change still on another branch.
+- `equall-add-project`, `equall-setup`: when more than one covered repository has the same
+  name, the skills look up its `github_id` and retry. When Equall knows the repository under
+  an earlier name, they check the id with `gh` and, for a renamed repository, keep using the
+  name Equall returns in every later call.
+- `equall-add-project`, `equall-setup`: only repositories owned by a personal GitHub account
+  can be connected; organization repositories are not supported yet. For an organization's
+  repository the skills say so and stop, instead of sending the user to install the App.
+- `equall-trigger-rescan`, `equall-add-project`, `equall-setup`: a project paused because
+  Equall's GitHub App no longer covers it (the App was uninstalled or the repository removed
+  from it) is recognized. The skills tell the user to give the App access again, reconnect
+  the repository, then rescan, and never report that scan as pending.
+- `equall-setup`: asks which workspace to use when the account belongs to more than one.
+  Counts open issues without the advisory ones, as `total` does.
+- `equall-list-issues`: documents the `review` filter, the `removed` status and the
+  failures-then-advisory ordering.
+- `equall-check-change`: runs `equall-cli@^0.4.0` (was `^0.3.7`); the flags and JSON fields
+  it reads are unchanged. The README's CI command uses the same range.
+
 ## [0.8.0] - 2026-11-11
 
 ### Added
@@ -134,8 +167,7 @@ Versions up to and including [0.3.0] shipped under the package's former name,
 ### Changed
 
 - **Package renamed and rebuilt as Equall Skills**: clean flat layout, one
-  directory per skill, MIT license. Publishing to a public namespace is deferred until the org
-  move.
+  directory per skill, MIT license.
 - `equall-setup` renamed **`equall-onboard`**; same browser-OAuth flow, no pasted token.
 - `equall-add-project` / `equall-trigger-rescan`: removed stale caveats
   ("scan from the dashboard first"): with the per-workspace GitHub token, agent-triggered
@@ -180,4 +212,5 @@ Versions up to and including [0.3.0] shipped under the package's former name,
   - `equall-trigger-rescan`: enqueue a server-side re-scan via `trigger_rescan`.
 - README documenting how to connect the MCP in an agent and the package layout.
 
+[0.9.0]: https://github.com/EquallScan/skills/releases/tag/v0.9.0
 [0.8.0]: https://github.com/EquallScan/skills/releases/tag/v0.8.0
