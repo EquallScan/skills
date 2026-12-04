@@ -183,4 +183,4 @@ the user's workspaces.
   `equall-add-page`.
 - Distinct from `equall-check-change`, which runs the open-source engine (`npx equall-cli`) on
   your machine and needs no account. This skill connects the hosted MCP, which scans the
-  committed branch server-side.
+  repository's default branch server-side.

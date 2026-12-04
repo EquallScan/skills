@@ -66,8 +66,8 @@ When a remote exists, prefer the remote ref (`origin/main`) over a local branch 
 same name, which may be stale.
 
 **Then check the change touches markup.** List the changed files: in commit-range mode,
-`git diff --name-only <base>...HEAD`; in working-tree mode,
-`git diff --name-only $(git merge-base <base> HEAD)` plus the untracked files from
+`git diff --name-only "<base>"...HEAD`; in working-tree mode,
+`git diff --name-only "$(git merge-base "<base>" HEAD)"` plus the untracked files from
 `git ls-files --others --exclude-standard`. The engine scans `.html`, `.htm`, `.jsx`, `.tsx`,
 `.vue`, `.svelte`, `.astro`. If none of the changed files has one of those extensions, say
 "No markup in this change, nothing to check" and stop.
@@ -77,16 +77,17 @@ same name, which may be stale.
 Working-tree mode:
 
 ```sh
-npx equall-cli@^0.3.7 scan . --diff <base> --working-tree --json
+npx equall-cli@^0.4.0 scan . --diff "<base>" --working-tree --json
 ```
 
 Commit-range mode:
 
 ```sh
-npx equall-cli@^0.3.7 scan . --diff <base> --json
+npx equall-cli@^0.4.0 scan . --diff "<base>" --json
 ```
 
-Keep the command of your mode exactly in this shape and reuse it unchanged on every re-run, except the mode switch in Step 4. No
+`<base>` comes from git output or the user: keep it in double quotes. Keep the command of
+your mode exactly in this shape and reuse it unchanged on every re-run, except the mode switch in Step 4. No
 `--fail-on`: that flag turns the check into a CI gate, and this skill never blocks. Exit
 code 0 with JSON on stdout is a completed check; a non-zero exit is a failed run (bad ref,
 shallow clone with no common ancestor): report the error message and stop.
@@ -173,9 +174,10 @@ accessible or clean.
 ## If the Equall MCP is connected
 
 This skill doesn't need it. If the `equall` MCP tools are present and the repository is
-connected, then **after the change is pushed**, run `equall-trigger-rescan`, then
-`equall-list-issues` to confirm the tags of the fixed findings show `status: fixed`. If the
-tools aren't present, say nothing about it.
+connected, say that Equall scans the default branch only: the fixed findings show as
+`fixed` in Equall once the change is on the default branch and rescanned
+(`equall-trigger-rescan`, then `equall-list-issues`). Until then, this check is the one
+that covers the change. If the tools aren't present, say nothing about it.
 
 ## Hard rules
 

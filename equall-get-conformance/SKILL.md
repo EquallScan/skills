@@ -29,8 +29,8 @@ as a project (see `equall-add-project`). A `401` means re-authorize the server (
 - As the **first step** of a remediation session: read the audit, pick the blocking
   criteria, then drill into findings with `list_issues({ repository, criterion })`. Fixing
   stays with the user and their agent.
-- **Not** for uncommitted code: this reflects the last *server-side* scan of the committed
-  branch. To refresh it, run `equall-trigger-rescan` first.
+- **Not** for uncommitted code: this reflects the last *server-side* scan of the
+  repository's default branch. To refresh it, run `equall-trigger-rescan` first.
 
 ## Call it
 
@@ -69,8 +69,9 @@ read again once the scan completes.
 
 ## Hand off
 
-- To verify fixes to the blockers: commit, run `equall-trigger-rescan`, then read this audit
-  again.
+- To verify fixes to the blockers: Equall scans the default branch only, so a fix shows up
+  here once it is on the default branch and rescanned (`equall-trigger-rescan`, then read
+  this audit again). Before that, check the change with `equall-check-change`.
 - For the concrete findings behind one failing criterion:
   `list_issues({ repository, criterion })` (see `equall-list-issues`).
 

@@ -39,7 +39,8 @@ and builds the directory.
 | No `equall` tools available | The MCP is not connected, or the sign-in was not completed | Run `equall-onboard`. |
 | `401`, unauthorized | The credential expired or was revoked | Re-authorize the server (see `equall-onboard`, Troubleshooting). |
 | "No accessible repository" | The repository is not connected, or is outside the user's workspaces | Connect it with `equall-add-project`, retry once. |
-| "No site directory yet" | No site URL, or no scan since it was set | Set it with `set_site_url` (ask first); then `equall-trigger-rescan`, wait, read again. |
+| "No site directory — the repository has no site URL yet" | No site URL is set | Set it with `set_site_url` (ask first); then `equall-trigger-rescan`, wait, read again. |
+| "No site directory yet — it is built from the sitemap on the next scan" | A site URL is set, but no scan has ingested its sitemap since | `equall-trigger-rescan`, wait, read again. |
 | Rate limited | `categorize_pages` and `add_page` have tight two-tier windows (per user, and per repository per minute); reads share a short per-user window | Batch; wait a few seconds, retry once. Never loop. |
 
 ## The working loop
